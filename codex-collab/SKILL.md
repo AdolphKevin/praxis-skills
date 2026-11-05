@@ -41,6 +41,8 @@ Codex 承担可独立交接的执行工作，无需用户逐项点名。
    `codex exec resume <id> --json -o <结果文件> - < <说明文件>`，不用 `--last`。
    插件启动的任务，会话 id 取 `status` 输出的 `threadId`；插件运行时持有该会话，返工用
    `task --background [--write] --resume-last "<返工说明>"` 续接，启动后核对 `status` 中的 `threadId` 与任务记录相同。
+   插件显示 completed 只说明这次调用结束，不说明 Codex 已停手（例如它提问后调用结束，会话仍在改文件）。对同一批文件
+   再启动写任务前，先确认该会话的日志（`~/.codex/sessions/` 下以会话 id 结尾的 rollout 文件）以 `task_complete` 或 `turn_aborted` 结尾。
 4. 重叠：Claude 编辑时提示文件在上次读取后已被改动，或补丁上下文对不上，就说明还有任务在改同一处。
    此时重新读取，在当前内容上合并，保留对方的改动，然后重跑双方相关的测试。交给 Codex 的任务说明里同样写明：
    发现文件与自己读到的内容不一致时，基于最新内容合并，并在报告中列出这些文件。
