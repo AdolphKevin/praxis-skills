@@ -14,6 +14,6 @@ source: ["README.md"]
 | `codex-collab` | 在 Claude Code 对话中手动启用 Claude 与 Codex 分工协作；只限 Claude Code，无 `agents/openai.yaml` |
 | `git-commit` | 依据暂存区改动生成规范提交 |
 
-技能随安装复制整个目录，`agents/openai.yaml` 是 Codex 的入口描述。技能附带的脚本只用 Python 标准库或系统自带命令，使用者安装后即可运行；测试用 `unittest` 编写，通过 `.tw/config.json` 登记的检查运行。
+技能随安装复制整个目录，`agents/openai.yaml` 是 Codex 的入口描述。只允许手动调用的技能，在 `SKILL.md` 设 `disable-model-invocation: true`（Claude Code），并在 `agents/openai.yaml` 设 `policy.allow_implicit_invocation: false`（Codex）；手动技能的 `description` 写给人看的一句话，不列触发词。技能附带的脚本只用 Python 标准库或系统自带命令，使用者安装后即可运行；测试用 `unittest` 编写，通过 `.tw/config.json` 登记的检查运行。
 
 从 README 开始读，再读要修改的技能的 `SKILL.md` 与其 `references/`。
