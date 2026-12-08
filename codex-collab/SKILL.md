@@ -43,7 +43,8 @@ Codex 承担可独立交接的执行工作，无需用户逐项点名。
    续接时把它写在 `resume` 前面（`codex exec --approve-for-me resume <会话 id>`），`resume` 自身不接受这个参数。Codex 能做什么由任务说明约束。
    只读的调查任务在任务说明里写明不得修改文件，交回后检查 `git status`。不加 `--ephemeral`。是否使用 git worktree 由用户指定。
    命令行抓取被 Cloudflare 拦截的网页，让 Codex 用 chrome 插件在用户的 Chrome 中只读浏览，任务说明写明不登录、不发言、不点赞。
-   把 session、输出中的 block id、`run.log` 里 `session id:` 一行的会话 id 写进任务目录的 `record.json`，再用后台 Bash 运行
+   把 session、输出中的 `window_id` 与 block id、`run.log` 里 `session id:` 一行的会话 id 写进任务目录的 `record.json`
+   （字段名 `session`、`window_id`、`block_id`、`codex_session_id`），再用后台 Bash 运行
    `rex wait -s <session> <block id> --json`，不加 `--for`。Codex 退出时收到通知，输出为 `{"exit_code":N}`；N 非 0 时先读 `run.log`。
    以输出里有没有 `exit_code` 字段判断，不看 `rex wait` 自身的退出码：等待超时、连接断开、标签页被关闭都返回 1，且输出里没有 `exit_code`。
    没有 `exit_code` 时重新挂上等待；重新等待报 not found（退出码 3）说明标签页已被关闭，Codex 随之终止，按 `run.log` 和工作区确认已完成的部分后向用户说明。
@@ -53,8 +54,8 @@ Codex 承担可独立交接的执行工作，无需用户逐项点名。
    运行中可用 `rex capture -s <session> -b <block id> --trim` 查看进度；不用 `rex send` 向 Codex 输入，Codex 停下等待时交给用户在标签页里处理。
    返工在原标签页下方分屏续接同一会话，不用 `--last`：
    `rex run -s <session> -b <原 block id> --split=below --label codex:<任务名>-r<n> --focus=false --keep-open --json -c "<仓库目录>" -- bash -o pipefail -c 'codex exec --approve-for-me resume <会话 id> -o "<任务目录>/result-r<n>.md" - < "<任务目录>/rework-r<n>.md" 2>&1 | tee "<任务目录>/run-r<n>.log"'`
+   原标签页已按第 5 步关闭时，去掉 `-b` 与 `--split`，新开标签页续接，新的 `window_id` 一并记入。
    启动后核对 `run-r<n>.log` 中的会话 id 与任务记录相同，把新 block id 补进 `record.json`，再同样用 `rex wait` 等待。
-   审核结束且用户不再需要时，关闭该任务的标签页。
 4. 重叠：Claude 编辑时提示文件在上次读取后已被改动，或补丁上下文对不上，就说明还有任务在改同一处。
    此时重新读取，在当前内容上合并，保留对方的改动，然后重跑双方相关的测试。交给 Codex 的任务说明里同样写明：
    发现文件与自己读到的内容不一致时，基于最新内容合并，并在报告中列出这些文件。
@@ -72,5 +73,7 @@ Codex 承担可独立交接的执行工作，无需用户逐项点名。
    Codex 的审查意见和第二意见（含对 Claude 方案的批评）是待验证的假设：严重程度重新评估；每条查到能判定它是真实缺陷、
    刻意取舍、可选改进、范围外还是误报为止，同根因的合并；只修确认存在的，修法自己选，改后复查调用方和邻近逻辑。
    不合格时写返工说明，按该任务记录的 Codex 会话编号，用第 3 步对应的方式续接。
-6. 收尾：向用户报告结论和未完成项；提交、推送、合并在用户确认后由 Claude 执行。审核中遇到清单之外的新偏差，
-   报告时提议补进本技能第 5 步（源文件为 praxis-skills 仓库的 `codex-collab/SKILL.md`）。
+   审核得出结论、该任务不再返工（合格，或决定放弃）时，Claude 作为调度方直接关闭它的标签页（连同返工分屏）：
+   `rex window close -s <session> <window id>`。结果、日志和记录都在任务目录里，标签页的去留由调度方决定。
+6. 收尾：本对话启动或接回的 Codex 标签页，除仍在运行的都已按第 5 步关闭；向用户报告结论和未完成项（含仍在运行的任务）；
+   提交、推送、合并在用户确认后由 Claude 执行。审核中遇到清单之外的新偏差，报告时提议补进本技能第 5 步（源文件为 praxis-skills 仓库的 `codex-collab/SKILL.md`）。
