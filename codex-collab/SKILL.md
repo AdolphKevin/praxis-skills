@@ -32,26 +32,33 @@ Codex 承担可独立交接的执行工作，无需用户逐项点名。
    仓库规定沙箱里不能做的自检步骤（例如写 Git 工作树、启动浏览器）：Claude 先在沙箱外备好材料（例如生成好的演示项目与临时数据目录），
    把路径写进交接；备不了的，交接里写明这部分自检由 Claude 在沙箱外执行。
    要求改动留在工作区未提交；提交、推送、reset、stash、删除目录或大批文件和凭据操作留给 Claude，并遵守用户授权及当前权限。
-3. 启动：直接调用 `node ~/.claude/plugins/cache/openai-codex/codex/<版本>/scripts/codex-companion.mjs task --background [--write] "<任务>"`（需要写文件的任务加 --write，包括文档和用例整理；纯只读调查不加），
-   再用后台 Bash 循环执行 `status <job-id> --json`，直到状态离开 `queued`/`running`，这样完成时会收到通知；
-   循环同时用 `kill -0` 核对其中的 `pid`：进程已退出而状态仍为 running 时结束循环，`cancel` 该任务，按任务日志与工作区确认已完成的部分后续接；
-   循环到达 2 小时上限时续起。关闭 Claude 会话会终止插件任务，超过 2 小时的工作拆成各有验收点的小段；
-   是否使用 git worktree 由用户指定。
-   需要联网的调查不走插件（插件的只读沙箱禁网）：任务说明写入文件，在仓库目录用后台 Bash 运行
-   `codex exec --json -o <结果文件> - < <任务文件> > <事件日志>`（任务放在参数里时后台 stdin 不结束，Codex 会一直等输入），
-   按 config 的 `danger-full-access` 执行，不加 `--ephemeral`；任务说明写明不得修改文件，交回后检查 `git status`。
+3. 启动：每个 Codex 任务开一个 rex 标签页，在其中运行 `codex exec`；不使用 Codex 插件。
+   标签页放在用户指定的 rex session；未指定时放在名为 `codex` 的 session，`rex ls` 中没有就用 `rex new codex` 创建。
+   rex 命令默认只在 Claude 所在面板的 session 内查找目标，给完整 id 也一样，所以下面每条 `rex run`、`rex wait`、`rex capture` 都带 `-s <session>`。
+   任务目录用 `~/.cache/codex-collab/<任务名>/`，不放 scratchpad（scratchpad 随 Claude 会话失效，任务就接不回来了）。
+   任务说明写入其中的 `task.md`，经 stdin 传入（任务放在参数里时 stdin 不结束，Codex 会一直等输入）。用 Bash 运行：
+   `rex run -s <session> --label codex:<任务名> --focus=false --keep-open --json -c "<仓库目录>" -- bash -o pipefail -c 'codex exec -s <沙箱> -o "<任务目录>/result.md" - < "<任务目录>/task.md" 2>&1 | tee "<任务目录>/run.log"'`
+   用 `bash -o pipefail`，不用 `sh -c`：没有 pipefail 时管道的退出码取自 `tee`，Codex 失败也会报 0。路径一律加引号。
+   沙箱按任务选：纯只读调查用 `read-only`；需要写文件的任务（包括文档和用例整理）用 `workspace-write`；需要联网的调查用 `danger-full-access`，
+   任务说明写明不得修改文件，交回后检查 `git status`。不加 `--ephemeral`。是否使用 git worktree 由用户指定。
    命令行抓取被 Cloudflare 拦截的网页，让 Codex 用 chrome 插件在用户的 Chrome 中只读浏览，任务说明写明不登录、不发言、不点赞。
-   会话 id 取事件日志中 `thread.started` 的 `thread_id` 并记入任务记录；返工在同一目录运行
-   `codex exec resume <id> --json -o <结果文件> - < <说明文件>`，不用 `--last`。
-   插件启动的任务，会话 id 取 `status` 输出的 `threadId`；插件运行时持有该会话，返工用
-   `task --background [--write] --resume-last "<返工说明>"` 续接，启动后核对 `status` 中的 `threadId` 与任务记录相同。
-   插件显示 completed 只说明这次调用结束，不说明 Codex 已停手（例如它提问后调用结束，会话仍在改文件）。对同一批文件
-   再启动写任务前，先确认该会话的日志（`~/.codex/sessions/` 下以会话 id 结尾的 rollout 文件）以 `task_complete` 或 `turn_aborted` 结尾。
+   把 session、输出中的 block id、`run.log` 里 `session id:` 一行的会话 id 写进任务目录的 `record.json`，再用后台 Bash 运行
+   `rex wait -s <session> <block id> --json`，不加 `--for`。Codex 退出时收到通知，输出为 `{"exit_code":N}`；N 非 0 时先读 `run.log`。
+   以输出里有没有 `exit_code` 字段判断，不看 `rex wait` 自身的退出码：等待超时、连接断开、标签页被关闭都返回 1，且输出里没有 `exit_code`。
+   没有 `exit_code` 时重新挂上等待；重新等待报 not found（退出码 3）说明标签页已被关闭，Codex 随之终止，按 `run.log` 和工作区确认已完成的部分后向用户说明。
+   Codex 进程退出才算这次运行结束，`rex wait` 返回前不对同一批文件启动新的写任务。
+   Codex 进程由 rex 服务持有，关闭 Claude 会话或杀掉等待进程都不会终止它。新会话按 `record.json` 用 `rex wait` 接回：
+   已退出的任务（标签页因 `--keep-open` 保留）会立即返回当时的退出码。
+   运行中可用 `rex capture -s <session> -b <block id> --trim` 查看进度；不用 `rex send` 向 Codex 输入，Codex 停下等待时交给用户在标签页里处理。
+   返工在原标签页下方分屏续接同一会话（`codex exec resume` 不接受 `-s`，沙箱用 `-c` 指定），不用 `--last`：
+   `rex run -s <session> -b <原 block id> --split=below --label codex:<任务名>-r<n> --focus=false --keep-open --json -c "<仓库目录>" -- bash -o pipefail -c 'codex exec resume <会话 id> -c sandbox_mode="<沙箱>" -o "<任务目录>/result-r<n>.md" - < "<任务目录>/rework-r<n>.md" 2>&1 | tee "<任务目录>/run-r<n>.log"'`
+   启动后核对 `run-r<n>.log` 中的会话 id 与任务记录相同，把新 block id 补进 `record.json`，再同样用 `rex wait` 等待。
+   审核结束且用户不再需要时，关闭该任务的标签页。
 4. 重叠：Claude 编辑时提示文件在上次读取后已被改动，或补丁上下文对不上，就说明还有任务在改同一处。
    此时重新读取，在当前内容上合并，保留对方的改动，然后重跑双方相关的测试。交给 Codex 的任务说明里同样写明：
    发现文件与自己读到的内容不一致时，基于最新内容合并，并在报告中列出这些文件。
-5. 审核：Codex 交回后，由 Claude 核对产物并给出结论；此授权覆盖插件命令“只原样返回输出”的要求。
-   先读结果正文，区分已完成、部分完成和受阻；插件显示 completed 只表示运行结束。
+5. 审核：Codex 交回后，由 Claude 核对产物并给出结论。
+   先读结果正文，区分已完成、部分完成和受阻；Codex 退出只表示运行结束。
    调查和文档任务核对来源、覆盖范围及实际产物；代码改动逐项对照需求和 diff，并按既有标准安排真实入口的独立验收。
    实现会话的自检不计入独立验收。代码再次改动后，重新验证受影响的场景。以最初的需求和项目原则为准绳，不以 Codex 的解释为准，对照实际产物排查以下常见偏差:
    - 越界：换框架或依赖、改上游项目或去开 issue/PR、改坏范围外的功能。
